@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - name: Package extension
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./manifest.json').version")"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$tag" != "$version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match manifest version $version" >&2
+            exit 1
+          fi
+          (
+            cd "dist/fapassword-$version" || exit 1
+            zip -r -q "../fapassword-$version.zip" .
+          )
+          (
+            cd dist || exit 1
+            sha256sum "fapassword-$version.zip" > "fapassword-$version.zip.sha256"
+          )
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./manifest.json').version")"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/fapassword-$version.zip" \
+            "dist/fapassword-$version.zip.sha256" \
+            --title "FAPassword $version" \
+            --generate-notes \
+            --verify-tag

@@ -40,13 +40,15 @@
 
 ## 安装
 
+从 [GitHub Releases](https://github.com/yinyu985/FAPassword/releases/latest) 下载 `fapassword-<版本>.zip` 并解压，或者克隆仓库：
+
 ```bash
 git clone https://github.com/yinyu985/FAPassword.git
 ```
 
 1. 在同一浏览器配置中停用苹果官方的 iCloud Passwords 扩展。两个扩展使用同一 ID，不能同时启用。
 2. 打开 `chrome://extensions`，开启右上角「开发者模式」。
-3. 点击「加载已解压的扩展程序」，选择 `FAPassword` 文件夹。
+3. 点击「加载已解压的扩展程序」，选择解压后的发布文件夹或 `FAPassword` 仓库根目录（其中直接包含 `manifest.json`）。
 4. 确认扩展 ID 为 `pejdijmoenmkgeppbflobdenhhabjlaj`。
 5. 点击工具栏图标，在扩展弹窗中输入 Mac 上显示的六位验证码。
 6. 打开一个有已保存登录信息的网站，选择账号并填充。

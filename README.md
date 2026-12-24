@@ -40,13 +40,15 @@ Save a password on your iPhone and fill it in Chrome, Edge, Brave or Helium on y
 
 ## Install
 
+Download `fapassword-<version>.zip` from [GitHub Releases](https://github.com/yinyu985/FAPassword/releases/latest) and unzip it, or clone the repository:
+
 ```bash
 git clone https://github.com/yinyu985/FAPassword.git
 ```
 
 1. Disable Apple’s official iCloud Passwords extension in the same browser profile. The two extensions share an ID and cannot run together.
 2. Open `chrome://extensions` and enable Developer mode.
-3. Choose **Load unpacked** and select the `FAPassword` directory.
+3. Choose **Load unpacked** and select the unzipped release folder or the `FAPassword` repository root, whichever directly contains `manifest.json`.
 4. Confirm the extension ID is `pejdijmoenmkgeppbflobdenhhabjlaj`.
 5. Click the toolbar icon. Enter the six-digit code from your Mac in the extension popup.
 6. Open a site with a saved login and pick an account to fill.
