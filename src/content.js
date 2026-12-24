@@ -684,11 +684,19 @@ function readPagePassword() {
   removeSuggestion();
   const field = [deepActiveElement(), lastFocused].find((input) =>
     input?.isConnected && isLoginField(input) && isExposed(input));
-  const scopes = field ? [scopeFor(field)] : [...new Set(classify(document).passwords.filter(isExposed).map(scopeFor))];
-  if (scopes.length > 1) return { ok: false, errorKey: "errorChooseField" };
+  let scopes;
+  if (field) scopes = [scopeFor(field)];
+  else {
+    const fields = classify(document);
+    const passwords = fields.passwords.filter(isExposed);
+    const candidates = passwords.length ? passwords : fields.usernames.filter(input => isLoginField(input) && isExposed(input));
+    scopes = [...new Set(candidates.map(scopeFor))];
+  }
+  if (scopes.length > 1) return { ok: false, errorKey: "errorChooseField", needsAccount: true };
   const credential = scopes.length ? collectSubmittedCredentials(scopes[0], true) : null;
-  if (credential?.errorKey) return { ok: false, errorKey: credential.errorKey };
-  if (!credential?.password) return { ok: false, errorKey: "saveNoPasswordOnPage" };
+  // An ambiguous password must never become a default, even for manual saving.
+  if (credential?.errorKey) return { ok: false, errorKey: credential.errorKey,
+    username: credential.username, needsAccount: credential.needsAccount };
   return { ok: true, credential };
 }
 
@@ -697,7 +705,7 @@ function collectSubmittedCredentials(scope, requireExposed = false) {
   const readable = (input) => isReadable(input) && (!requireExposed || isExposed(input));
   const eligiblePasswords = fields.passwords.filter(readable);
   const passwords = eligiblePasswords.filter((input) => input.value);
-  if (!passwords.length) return null;
+  if (!passwords.length) return requireExposed ? collectAccount(fields, scope, readable) : null;
   const isNew = (input) => generatedNewFields.has(input) || isNewPasswordField(input);
   const newPasswords = eligiblePasswords.filter(isNew);
   let errorKey;
@@ -714,6 +722,10 @@ function collectSubmittedCredentials(scope, requireExposed = false) {
   const saveKind = newPasswords.length ?
     (eligiblePasswords.some((input) => !isNew(input) && (/current-password/i.test(input.autocomplete) ||
       /\b(old|current)[\s_-]*(?:pass|pwd)|旧密码|舊密碼|当前密码/i.test(attrBlob(input)))) ? "change" : "new") : "login";
+  return { ...collectAccount(fields, scope, readable, passwordField),
+    password: passwordField.value, saveKind, newPwCtx: newPasswords.length > 0, ...(errorKey ? { errorKey } : {}) };
+}
+function collectAccount(fields, scope, readable, passwordField) {
   // Reading a visible, readonly account is safe; writing to it is still forbidden.
   const users = fields.usernames.filter((input) => input !== passwordField && input.value && readable(input));
   const contextMatches = usernameContext && (usernameContext.scope === scope ||
@@ -722,8 +734,7 @@ function collectSubmittedCredentials(scope, requireExposed = false) {
     /(?:^|[\s_-])(?:username|user|account|email|login)(?:$|[\s_-])/i.test(attrBlob(input)));
   const contextual = !fields.usernames.length && !hiddenIdentity && contextMatches && Date.now() - usernameContext.at < 300000 ? usernameContext.username : "";
   return { username: users.length === 1 ? users[0].value : users.length > 1 ? "" : contextual,
-    password: passwordField.value, saveKind, newPwCtx: newPasswords.length > 0,
-    needsAccount: users.length > 1, ...(errorKey ? { errorKey } : {}) };
+    needsAccount: users.length > 1 };
 }
 let saveFailureHost = null;
 function notifySaveFailure(messageKey) {

@@ -1151,10 +1151,23 @@
     settingReadFailed: { message: "The automatic saving setting could not be read. Retry to check whether it is on." },
     settingWriteFailed: { message: "Your choice could not be stored. The browser setting was not changed. Please try again." },
     automaticSaveNote: { message: "Can capture passwords when you submit a form and prompt you to unlock." },
-    savePagePassword: { message: "Save password from this page" },
-    saveNoPasswordOnPage: { message: "Enter the password on the page and use this button before submitting. If the form is gone, you can add the entry in Apple Passwords." },
+    savePagePassword: { message: "Save password" },
+    saveToApple: { message: "Save to Apple Passwords" },
+    cancelManualSave: { message: "Cancel" },
+    savePromptSettings: { message: "Set up save prompts for future sign-ins" },
+    savePasswordLabel: { message: "Password" },
+    savePasswordFromPage: { message: "••••••••  From this page" },
+    savePasswordRequired: { message: "Enter the password to save." },
+    saveEditorFailed: { message: "The request wasn’t sent. Keep this popup open and try again." },
+    savePasswordMismatch: { message: "The passwords on the page don’t match. Enter the correct one here." },
+    savePasswordAmbiguous: { message: "Multiple fields found. Enter the password to save here." },
+    saveSiteChanged: { message: "The active tab or site changed. Return to the original site and try again." },
+    replacePassword: { message: "Replace" },
+    restorePassword: { message: "Use original" },
+    showPassword: { message: "Show" },
+    hidePassword: { message: "Hide" },
     saveAutomaticOff: { message: "Automatic password saving is off." },
-    saveManualReview: { message: "Check the site and account before saving to Apple Passwords." },
+    saveManualReview: { message: "Check the site and account." },
     saveQueued: {
       message: "Waiting to send the save request."
     },
@@ -1536,10 +1549,23 @@
     settingReadFailed: { message: "无法读取自动保存设置。请重试以确认是否开启。" },
     settingWriteFailed: { message: "未能保存你的选择，浏览器设置未更改。请重试。" },
     automaticSaveNote: { message: "提交网页表单时可能读取密码，并提示解锁。" },
-    savePagePassword: { message: "保存此页面的密码" },
-    saveNoPasswordOnPage: { message: "请在网页填写密码，并在提交表单前点此按钮。若表单已关闭，也可打开 Apple 密码手动添加。" },
+    savePagePassword: { message: "保存密码" },
+    saveToApple: { message: "保存到 Apple 密码" },
+    cancelManualSave: { message: "取消" },
+    savePromptSettings: { message: "设置下次登录时的保存提示" },
+    savePasswordLabel: { message: "密码" },
+    savePasswordFromPage: { message: "••••••••  来自当前网页" },
+    savePasswordRequired: { message: "请输入要保存的密码。" },
+    saveEditorFailed: { message: "保存请求未发出。请保持弹窗打开，再试一次。" },
+    savePasswordMismatch: { message: "网页中的两次密码输入不一致。请在这里填写正确的密码。" },
+    savePasswordAmbiguous: { message: "网页中有多个候选项，请在这里填写要保存的密码。" },
+    saveSiteChanged: { message: "标签页或网站已切换。请返回原网站再试。" },
+    replacePassword: { message: "替换" },
+    restorePassword: { message: "用原密码" },
+    showPassword: { message: "显示" },
+    hidePassword: { message: "隐藏" },
     saveAutomaticOff: { message: "自动保存密码已关闭。" },
-    saveManualReview: { message: "请核对网站和账号，再保存到 Apple 密码。" },
+    saveManualReview: { message: "请核对网站和账号。" },
     saveQueued: {
       message: "等待发送保存请求。"
     },
@@ -2288,8 +2314,8 @@
     if (message.review && message.errorKey && !reviewError) throw new Error("invalid review error");
     const saveKind = ["login", "new", "change"].includes(message.saveKind) ? message.saveKind : message.newPwCtx ? "new" : "login";
     if (typeof message.submissionId !== "string" || !message.submissionId) throw new Error("invalid submission id");
-    const sameDocument = (entry2) => entry2.target.documentId === target.documentId && entry2.target.documentKey === target.documentKey;
-    const existing = [...pendingSaves.values()].find((entry2) => sameDocument(entry2) && (entry2.submissionId === message.submissionId || manual && entry2.manual && [null, "review", "needsAccount"].includes(entry2.status) && Date.now() < entry2.expiresAt && entry2.username === message.username && entry2.password === message.password && entry2.saveKind === saveKind));
+    const sameDocument = (entry2) => entry2.target.tabId === target.tabId && entry2.target.origin === target.origin && entry2.target.documentId === target.documentId && entry2.target.documentKey === target.documentKey;
+    const existing = [...pendingSaves.values()].find((entry2) => sameDocument(entry2) && (entry2.submissionId === message.submissionId || message.review && manual && entry2.manual && [null, "review", "needsAccount"].includes(entry2.status) && Date.now() < entry2.expiresAt && entry2.username === message.username && entry2.password === message.password && entry2.saveKind === saveKind));
     if (existing) {
       try {
         await (existing.commitTask || persistSaves());
@@ -2339,7 +2365,7 @@
       }
     } catch (error) {
       if (pendingSaves.get(entry.id) === entry && entry.status === null) {
-        if (message.review) {
+        if (manual || message.review) {
           clearTimeout(entry.timer);
           entry.password = "";
           pendingSaves.delete(entry.id);
@@ -2349,7 +2375,7 @@
       return { ok: false, errorKey: error.errorKey || "saveStorageFailed", saveId: entry.id };
     }
     if (pendingSaves.get(entry.id) !== (draft || entry)) return { ok: false, errorKey: draft ? "saveDraftUpdating" : "saveAutomaticOff" };
-    if (!message.review && !client.ready && chrome.action?.openPopup) {
+    if (!manual && !message.review && !client.ready && chrome.action?.openPopup) {
       try {
         Promise.resolve(chrome.action.openPopup()).catch(() => {
         });
@@ -2484,6 +2510,57 @@
     return saveRecoveryAttempt;
   }
   recoverPendingSaves();
+  async function reviewPagePassword() {
+    const tab = await activeTab();
+    const context = usablePage(tab?.url);
+    if (tab?.id == null || !context) return { ok: false, errorKey: unavailablePageKey(tab?.url) };
+    const frame = await focusedFrame(tab, context);
+    const result = frame && await sendToDocument(frame, { type: "readPagePassword" });
+    if (result?.errorKey === "errorPageChanged") return { ok: false, errorKey: "errorPageChanged" };
+    const description = frame && await sendToDocument(frame, { type: "describeFrame" });
+    const current = await activeTab();
+    if (current?.id !== tab.id || current.url !== tab.url || frame && (!description?.ok || description.documentKey !== frame.documentKey)) {
+      return { ok: false, errorKey: "errorPageChanged" };
+    }
+    if (result?.ok && result.credential?.password) {
+      if (!savesRecovered) return { ok: false, errorKey: "saveStorageFailed" };
+      const queued = await queueSave({ ...result.credential, review: true, submissionId: crypto.randomUUID() }, frame, true);
+      return { ...queued, saves: publicSaves() };
+    }
+    const account = frame?.origin === context.origin ? result?.credential || result : null;
+    const messageKey = account?.errorKey === "errorPasswordConfirmation" ? "savePasswordMismatch" : account?.errorKey === "errorChooseField" ? "savePasswordAmbiguous" : null;
+    return { ok: true, draft: {
+      id: crypto.randomUUID(),
+      tabId: tab.id,
+      origin: context.origin,
+      host: context.url.host,
+      manual: true,
+      status: account?.needsAccount ? "needsAccount" : "review",
+      messageKey,
+      username: typeof account?.username === "string" ? account.username : "",
+      accountRequired: !!account?.needsAccount || !client.capabilities?.canSaveAccountWithEmptyUserName
+    } };
+  }
+  async function saveManualPassword(message) {
+    if (!savesRecovered) return { ok: false, errorKey: "saveStorageFailed" };
+    const tab = await activeTab();
+    const context = usablePage(tab?.url);
+    if (!context || tab?.id == null || tab.id !== message.tabId || context.origin !== message.origin) {
+      return { ok: false, errorKey: "saveSiteChanged" };
+    }
+    if (typeof message.password !== "string" || !message.password) return { ok: false, errorKey: "savePasswordRequired" };
+    if (typeof message.username !== "string" || !message.username.trim() && (message.accountRequired || !client.capabilities?.canSaveAccountWithEmptyUserName)) {
+      return { ok: false, errorKey: "saveAccountRequired" };
+    }
+    const target = { tabId: tab.id, frameId: 0, origin: context.origin, topOrigin: context.origin, frameUrl: context.origin };
+    const queued = await queueSave({
+      submissionId: message.submissionId,
+      username: message.username.trim() ? message.username : "",
+      password: message.password,
+      saveKind: "login"
+    }, target, true);
+    return { ...queued, saves: publicSaves() };
+  }
   var contentAllowed = /* @__PURE__ */ new Set(["frameReady", "recordFocus", "inlineLogins", "inlineFill", "cancelFill", "resolveSave", "updateSaveDraft", "saveNotice", "beginUnlock"]);
   chrome.runtime.onMessage.addListener((message, sender, respond) => {
     (async () => {
@@ -2546,23 +2623,10 @@
             return respond({ ok: true });
           case "resolveSave":
             return respond(await queueSave(message, target));
-          case "reviewPagePassword": {
-            if (!savesRecovered) return respond({ ok: false, errorKey: "saveStorageFailed" });
-            const tab = await activeTab();
-            const context = usablePage(tab?.url);
-            if (tab?.id == null || !context) return respond({ ok: false, errorKey: unavailablePageKey(tab?.url) });
-            const frame = await focusedFrame(tab, context);
-            if (!frame) return respond({ ok: false, errorKey: "pageUnavailable" });
-            const result = await sendToDocument(frame, { type: "readPagePassword" });
-            if (!result?.ok) return respond({ ok: false, errorKey: result?.errorKey || "saveNoPasswordOnPage" });
-            const description = await sendToDocument(frame, { type: "describeFrame" });
-            const current = await activeTab();
-            if (current?.id !== tab.id || current.url !== tab.url || !description?.ok || description.documentKey !== frame.documentKey) {
-              return respond({ ok: false, errorKey: "errorPageChanged" });
-            }
-            const queued = await queueSave({ ...result.credential, review: true, submissionId: crypto.randomUUID() }, frame, true);
-            return respond({ ...queued, saves: publicSaves() });
-          }
+          case "reviewPagePassword":
+            return respond(await reviewPagePassword());
+          case "saveManualPassword":
+            return respond(await saveManualPassword(message));
           case "updateSaveDraft":
             return respond(await updateSaveDraft(message, target));
           case "saveNotice": {
@@ -2670,7 +2734,12 @@
             if (entry.draftTask) return respond({ ok: false, errorKey: "saveDraftUpdating", saves: publicSaves() });
             if (entry.status === null) throw new Error("save not admitted");
             let username = entry.username;
+            let password = entry.password;
             if (entry.status === "needsAccount" || entry.manual && entry.status === "review") {
+              if (entry.manual && message.password !== void 0) {
+                if (typeof message.password !== "string" || !message.password) return respond({ ok: false, errorKey: "savePasswordRequired" });
+                password = message.password;
+              }
               username = typeof message.username === "string" ? message.username : entry.username;
               if (!username.trim() && (entry.status === "needsAccount" || !client.capabilities?.canSaveAccountWithEmptyUserName)) {
                 return respond({ ok: false, errorKey: "saveAccountRequired" });
@@ -2682,6 +2751,7 @@
               try {
                 await commitSaveChange(entry, {
                   username,
+                  password,
                   status: "queued",
                   messageKey: "saveQueued",
                   priorDeliveryUnknown: entry.status === "uncertain" || !!entry.priorDeliveryUnknown

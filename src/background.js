@@ -404,9 +404,10 @@ async function queueSave(message, target, manual = false) {
   const saveKind = ["login", "new", "change"].includes(message.saveKind) ? message.saveKind :
     (message.newPwCtx ? "new" : "login");
   if (typeof message.submissionId !== "string" || !message.submissionId) throw new Error("invalid submission id");
-  const sameDocument = (entry) => entry.target.documentId === target.documentId && entry.target.documentKey === target.documentKey;
+  const sameDocument = (entry) => entry.target.tabId === target.tabId && entry.target.origin === target.origin &&
+    entry.target.documentId === target.documentId && entry.target.documentKey === target.documentKey;
   const existing = [...pendingSaves.values()].find((entry) => sameDocument(entry) &&
-    (entry.submissionId === message.submissionId || (manual && entry.manual &&
+    (entry.submissionId === message.submissionId || (message.review && manual && entry.manual &&
       [null, "review", "needsAccount"].includes(entry.status) && Date.now() < entry.expiresAt &&
       entry.username === message.username && entry.password === message.password && entry.saveKind === saveKind)));
   if (existing) {
@@ -436,7 +437,8 @@ async function queueSave(message, target, manual = false) {
     }
   } catch (error) {
     if (pendingSaves.get(entry.id) === entry && entry.status === null) {
-      if (message.review) { clearTimeout(entry.timer); entry.password = ""; pendingSaves.delete(entry.id); publish(); }
+      // The popup still owns a failed manual submission. Do not create a second retry there.
+      if (manual || message.review) { clearTimeout(entry.timer); entry.password = ""; pendingSaves.delete(entry.id); publish(); }
       else setSaveStatus(entry, "failed", "saveStorageFailed");
     }
     return { ok: false, errorKey: error.errorKey || "saveStorageFailed", saveId: entry.id };
@@ -444,7 +446,7 @@ async function queueSave(message, target, manual = false) {
   if (pendingSaves.get(entry.id) !== (draft || entry)) return { ok: false, errorKey: draft ? "saveDraftUpdating" : "saveAutomaticOff" };
   // Open the existing unlock/save UI while the user's submit is still recent.
   // Older browsers may refuse openPopup; the persistent badge remains actionable.
-  if (!message.review && !client.ready && chrome.action?.openPopup) {
+  if (!manual && !message.review && !client.ready && chrome.action?.openPopup) {
     try { Promise.resolve(chrome.action.openPopup()).catch(() => {}); } catch {}
   }
   queueMicrotask(flushPendingSaves);
@@ -572,6 +574,57 @@ function recoverPendingSaves() {
 }
 recoverPendingSaves();
 
+// Only the popup may start a manual save. A page password stays in the worker's
+// review queue; a missing password needs only a site and a popup-local editor.
+async function reviewPagePassword() {
+  const tab = await activeTab();
+  const context = usablePage(tab?.url);
+  if (tab?.id == null || !context) return { ok: false, errorKey: unavailablePageKey(tab?.url) };
+  const frame = await focusedFrame(tab, context);
+  const result = frame && await sendToDocument(frame, { type: "readPagePassword" });
+  if (result?.errorKey === "errorPageChanged") return { ok: false, errorKey: "errorPageChanged" };
+  const description = frame && await sendToDocument(frame, { type: "describeFrame" });
+  const current = await activeTab();
+  if (current?.id !== tab.id || current.url !== tab.url ||
+      (frame && (!description?.ok || description.documentKey !== frame.documentKey))) {
+    return { ok: false, errorKey: "errorPageChanged" };
+  }
+  if (result?.ok && result.credential?.password) {
+    if (!savesRecovered) return { ok: false, errorKey: "saveStorageFailed" };
+    const queued = await queueSave({ ...result.credential, review: true, submissionId: crypto.randomUUID() }, frame, true);
+    return { ...queued, saves: publicSaves() };
+  }
+  // Without a captured credential, save for the visible tab, never for an
+  // embedded third party. Don't carry an iframe account across origins either.
+  const account = frame?.origin === context.origin ? (result?.credential || result) : null;
+  const messageKey = account?.errorKey === "errorPasswordConfirmation" ? "savePasswordMismatch" :
+    account?.errorKey === "errorChooseField" ? "savePasswordAmbiguous" : null;
+  return { ok: true, draft: { id: crypto.randomUUID(), tabId: tab.id, origin: context.origin, host: context.url.host,
+    manual: true, status: account?.needsAccount ? "needsAccount" : "review", messageKey,
+    username: typeof account?.username === "string" ? account.username : "",
+    accountRequired: !!account?.needsAccount || !client.capabilities?.canSaveAccountWithEmptyUserName } };
+}
+
+async function saveManualPassword(message) {
+  if (!savesRecovered) return { ok: false, errorKey: "saveStorageFailed" };
+  const tab = await activeTab();
+  const context = usablePage(tab?.url);
+  if (!context || tab?.id == null || tab.id !== message.tabId || context.origin !== message.origin) {
+    return { ok: false, errorKey: "saveSiteChanged" };
+  }
+  if (typeof message.password !== "string" || !message.password) return { ok: false, errorKey: "savePasswordRequired" };
+  if (typeof message.username !== "string" || (!message.username.trim() &&
+      (message.accountRequired || !client.capabilities?.canSaveAccountWithEmptyUserName))) {
+    return { ok: false, errorKey: "saveAccountRequired" };
+  }
+  // Derive the destination from the browser, not from editable fields. Apple's
+  // save command only needs the host (including port), not paths or query data.
+  const target = { tabId: tab.id, frameId: 0, origin: context.origin, topOrigin: context.origin, frameUrl: context.origin };
+  const queued = await queueSave({ submissionId: message.submissionId, username: message.username.trim() ? message.username : "",
+    password: message.password, saveKind: "login" }, target, true);
+  return { ...queued, saves: publicSaves() };
+}
+
 const contentAllowed = new Set(["frameReady", "recordFocus", "inlineLogins", "inlineFill", "cancelFill", "resolveSave", "updateSaveDraft", "saveNotice", "beginUnlock"]);
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   (async () => {
@@ -629,24 +682,10 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           return respond({ ok: true });
         case "resolveSave":
           return respond(await queueSave(message, target));
-        case "reviewPagePassword": {
-          if (!savesRecovered) return respond({ ok: false, errorKey: "saveStorageFailed" });
-          const tab = await activeTab();
-          const context = usablePage(tab?.url);
-          if (tab?.id == null || !context) return respond({ ok: false, errorKey: unavailablePageKey(tab?.url) });
-          const frame = await focusedFrame(tab, context);
-          if (!frame) return respond({ ok: false, errorKey: "pageUnavailable" });
-          const result = await sendToDocument(frame, { type: "readPagePassword" });
-          if (!result?.ok) return respond({ ok: false, errorKey: result?.errorKey || "saveNoPasswordOnPage" });
-          const description = await sendToDocument(frame, { type: "describeFrame" });
-          const current = await activeTab();
-          if (current?.id !== tab.id || current.url !== tab.url || !description?.ok ||
-              description.documentKey !== frame.documentKey) {
-            return respond({ ok: false, errorKey: "errorPageChanged" });
-          }
-          const queued = await queueSave({ ...result.credential, review: true, submissionId: crypto.randomUUID() }, frame, true);
-          return respond({ ...queued, saves: publicSaves() });
-        }
+        case "reviewPagePassword":
+          return respond(await reviewPagePassword());
+        case "saveManualPassword":
+          return respond(await saveManualPassword(message));
         case "updateSaveDraft":
           return respond(await updateSaveDraft(message, target));
         case "saveNotice": {
@@ -728,7 +767,12 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           if (entry.draftTask) return respond({ ok: false, errorKey: "saveDraftUpdating", saves: publicSaves() });
           if (entry.status === null) throw new Error("save not admitted");
           let username = entry.username;
+          let password = entry.password;
           if (entry.status === "needsAccount" || (entry.manual && entry.status === "review")) {
+            if (entry.manual && message.password !== undefined) {
+              if (typeof message.password !== "string" || !message.password) return respond({ ok: false, errorKey: "savePasswordRequired" });
+              password = message.password;
+            }
             username = typeof message.username === "string" ? message.username : entry.username;
             if (!username.trim() && (entry.status === "needsAccount" || !client.capabilities?.canSaveAccountWithEmptyUserName)) {
               return respond({ ok: false, errorKey: "saveAccountRequired" });
@@ -737,7 +781,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           }
           clearTimeout(entry.retryTimer);
           if (entry.status !== "queued") {
-            try { await commitSaveChange(entry, { username, status: "queued", messageKey: "saveQueued",
+            try { await commitSaveChange(entry, { username, password, status: "queued", messageKey: "saveQueued",
               priorDeliveryUnknown: entry.status === "uncertain" || !!entry.priorDeliveryUnknown }); }
             catch (error) { return respond({ ok: false, errorKey: error.errorKey || "saveStorageFailed", saves: publicSaves() }); }
           }

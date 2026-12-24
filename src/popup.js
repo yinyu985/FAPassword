@@ -58,11 +58,17 @@ preparePasswordsLaunch(send).then(({ url, native }) => {
 const automaticSaveToggle = document.getElementById("automatic-save");
 const automaticSaveNote = document.getElementById("automatic-save-note");
 const retrySetting = document.getElementById("retry-automatic-save");
+const promptSettings = document.getElementById("save-prompt-settings");
+promptSettings.addEventListener("click", () => {
+  document.querySelector(".settings-panel").open = true;
+  automaticSaveToggle.focus();
+});
 let settingRevision = 0;
 function renderAutomaticSave(enabled) {
   const unknown = enabled === null;
   const retryFocused = document.activeElement === retrySetting;
   automaticSaveToggle.checked = enabled === true;
+  promptSettings.hidden = enabled !== false;
   automaticSaveToggle.disabled = automaticSaveToggle.parentElement.hidden = unknown;
   retrySetting.hidden = !unknown;
   setNote(automaticSaveNote, msg(unknown ? "settingReadFailed" : "automaticSaveNote"), unknown);
@@ -364,7 +370,7 @@ function render(state) {
   if (state === "needs_pin") {
     show("pin");
     setPinStatus(msg(pinOperation === "request" ? "requestingCode" : pinOperation === "verify" ? "verifying" : "pinMessage"));
-    if (!pinOperation && !document.activeElement?.matches("#save-list input")) pinInput.focus();
+    if (!pinOperation && !document.activeElement?.matches(".save-list input")) pinInput.focus();
     return;
   }
   if (state === "unlocked") { show("unlocked"); renderLogins(seq); return; }
@@ -478,7 +484,7 @@ async function requestNewCode(ifNeeded = false) {
     }
     render(response.state);
     if (lastState === "needs_pin") setPinStatus(msg(response.issued ? "newCodeReady" : "pinMessage"));
-  } finally { pinBusy(null); if (lastState === "needs_pin") pinInput.focus(); }
+  } finally { pinBusy(null); if (lastState === "needs_pin" && !document.activeElement?.matches(".save-list input")) pinInput.focus(); }
 }
 verifyBtn.addEventListener("click", verifyPin);
 newCodeBtn.addEventListener("click", () => requestNewCode());
@@ -518,6 +524,26 @@ let recoveryNotice;
 let recoveryRetry;
 const savePageButton = document.getElementById("save-page-password");
 const savePageMessage = document.getElementById("save-page-message");
+const manualSave = document.getElementById("manual-save");
+let manualDraft = null;
+function openManualDraft(row) {
+  manualDraft = row;
+  updateSaveRow(row);
+  document.getElementById("manual-editor").replaceChildren(row.item);
+  savePageButton.hidden = true;
+  manualSave.hidden = false;
+  document.getElementById("pending-saves").hidden = !document.getElementById("save-list").children.length && !saveRecoveryError;
+}
+function closeManualDraft() {
+  if (!manualDraft) return;
+  if (manualDraft.passwordInput) manualDraft.passwordInput.value = "";
+  if (manualDraft.accountInput) manualDraft.accountInput.value = "";
+  manualDraft.item.remove();
+  manualDraft = null;
+  manualSave.hidden = true;
+  savePageButton.hidden = false;
+  (lastState === "needs_pin" ? pinInput : savePageButton).focus();
+}
 savePageButton.addEventListener("click", async () => {
   if (savePageButton.disabled) return;
   savePageButton.disabled = true;
@@ -526,18 +552,62 @@ savePageButton.addEventListener("click", async () => {
     const version = saveSnapshotVersion;
     const result = await send({ type: "reviewPagePassword" });
     if (version === saveSnapshotVersion) renderSaves(result.saves, result.saveRecoveryError);
-    if (!result.ok) setNote(savePageMessage, responseText(result, "saveFailed"), true);
-    else if ([savePageButton, document.body].includes(document.activeElement)) {
-      saveRows.get(result.saveId)?.accountInput?.focus();
+    if (!result.ok) { setNote(savePageMessage, responseText(result, "saveFailed"), true); return; }
+    const row = result.draft ? saveRow(result.draft, true) : saveRows.get(result.saveId);
+    if (!row || (!row.local && !row.passwordInput)) return;
+    openManualDraft(row);
+    if ([savePageButton, document.body].includes(document.activeElement)) {
+      const needsAccount = row.accountInput.required && !row.accountInput.value;
+      (needsAccount ? row.accountInput : row.local ? row.passwordInput : row.retry).focus();
     }
   } finally { savePageButton.disabled = false; }
 });
+function addPasswordEditor(row) {
+  const editor = row.passwordEditor = document.getElementById("password-editor").content.firstElementChild.cloneNode(true);
+  const input = row.passwordInput = editor.querySelector("input");
+  const button = row.passwordButton = editor.querySelector("button");
+  input.id = `save-password-${row.save.id}`;
+  input.required = row.local;
+  input.setAttribute("aria-describedby", `${row.text.id} ${row.error.id}`);
+  editor.querySelector("label").htmlFor = input.id;
+  button.setAttribute("aria-controls", input.id);
+  // The worker owns any captured password. Never put it (or fake bullets as
+  // a value) in the popup. Once replacement starts, clearing cannot reuse it.
+  input.addEventListener("input", () => {
+    input.required = true;
+    input.removeAttribute("aria-invalid");
+    setNote(row.error);
+    labelPasswordEditor(row);
+  });
+  button.addEventListener("click", () => {
+    if (!row.local && !input.value) {
+      // Switching back to the captured password is always an explicit action.
+      input.required = !input.required;
+      input.type = "password";
+      input.removeAttribute("aria-invalid");
+      setNote(row.error);
+      input.focus();
+    } else input.type = input.type === "password" ? "text" : "password";
+    labelPasswordEditor(row);
+  });
+  row.item.insertBefore(editor, row.error);
+}
+function labelPasswordEditor(row) {
+  const input = row.passwordInput;
+  row.passwordEditor.querySelector("label").textContent = t("savePasswordLabel");
+  input.placeholder = input.required ? "" : t("savePasswordFromPage");
+  const toggle = input.type === "password" ? "showPassword" : "hidePassword";
+  row.passwordButton.textContent = t(row.local || input.value ? toggle : input.required ? "restorePassword" : "replacePassword");
+}
 function updateSaveRow(row) {
   const save = row.save;
   row.text.classList.toggle("failed", ["failed", "blocked", "notice", "uncertain", "expired", "cancelPending"].includes(save.status) || save.messageKey === "saveNoAccount");
   const editAccount = save.status === "needsAccount" || (save.manual && save.status === "review");
+  const editPassword = save.manual && editAccount;
   const account = save.username && !editAccount ? ` · ${save.username}` : "";
-  row.text.textContent = `${save.host}${account} — ${t(save.messageKey || "saveQueued")}`;
+  row.text.classList.toggle("site", !!editPassword);
+  const siteOnly = editPassword && (!save.messageKey || save.messageKey === "saveManualReview");
+  row.text.textContent = siteOnly ? save.host : `${save.host}${account} — ${t(save.messageKey || "saveQueued")}`;
   if (editAccount && !row.accountInput) {
     const label = row.accountLabel = document.createElement("label");
     label.className = "save-account";
@@ -549,7 +619,7 @@ function updateSaveRow(row) {
     input.spellcheck = false;
     input.autocapitalize = "none";
     input.value = row.accountDraft ?? save.username;
-    input.setAttribute("aria-describedby", row.error.id);
+    input.setAttribute("aria-describedby", `${row.text.id} ${row.error.id}`);
     input.addEventListener("input", () => {
       row.accountDraft = input.value;
       input.removeAttribute("aria-invalid");
@@ -565,18 +635,31 @@ function updateSaveRow(row) {
   if (row.accountInput) {
     row.accountCaption.textContent = t(save.accountRequired ? "saveAccountLabel" : "saveAccountOptional");
     row.accountInput.required = !!save.accountRequired;
+    row.accountInput.readOnly = !!row.operation;
+  }
+  if (editPassword) {
+    if (!row.passwordInput) addPasswordEditor(row);
+    labelPasswordEditor(row);
+    row.passwordInput.readOnly = row.passwordButton.disabled = !!row.operation;
+  } else if (row.passwordInput) {
+    row.passwordInput.value = "";
+    row.passwordEditor.remove();
+    row.passwordInput = null;
   }
   const canRetry = ["queued", "review", "needsAccount", "failed", "uncertain"].includes(save.status);
   if (canRetry && row.retry.parentNode !== row.item) row.item.insertBefore(row.retry, row.cancel);
   else if (!canRetry) row.retry.remove();
-  row.retry.textContent = t(["review", "needsAccount"].includes(save.status) ? "saveConfirm" : lastState === "unlocked" ? "retry" : "unlock");
-  row.cancel.textContent = t(["submitted", "skipped", "expired", "cancelled", "notice"].includes(save.status) ? "dismiss" : "cancelSave");
+  row.retry.classList.toggle("primary", !!editPassword);
+  const retryLabel = editAccount || save.status === "review" ? "saveConfirm" : lastState === "unlocked" ? "retry" : "unlock";
+  const dismiss = ["submitted", "skipped", "expired", "cancelled", "notice"].includes(save.status);
+  row.retry.textContent = t(editPassword ? "saveToApple" : retryLabel);
+  row.cancel.textContent = t(editPassword ? "cancelManualSave" : dismiss ? "dismiss" : "cancelSave");
   row.retry.disabled = !!row.operation || !!saveRecoveryError;
   row.cancel.disabled = !!row.operation;
   row.item.setAttribute("aria-busy", String(!!row.operation));
 }
-function saveRow(save) {
-  const row = { save, item: document.createElement("li"), text: document.createElement("p"),
+function saveRow(save, local = false) {
+  const row = { save, local, item: document.createElement("li"), text: document.createElement("p"),
     retry: document.createElement("button"), cancel: document.createElement("button"),
     accountInput: null, accountDraft: null, operation: null, errorText: "", error: document.createElement("span") };
   row.error.id = `save-error-${save.id}`;
@@ -584,6 +667,13 @@ function saveRow(save) {
   row.error.setAttribute("role", "status");
   row.item.dataset.saveId = save.id;
   row.text.className = "notice";
+  row.text.id = `save-site-${save.id}`;
+  row.retry.setAttribute("aria-describedby", row.text.id);
+  row.item.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.repeat && !event.isComposing && event.keyCode !== 229 && event.target.matches("input")) {
+      event.preventDefault(); row.retry.click();
+    }
+  });
   row.retry.addEventListener("click", async () => {
     if (row.operation) return;
     const username = row.accountInput?.value;
@@ -593,16 +683,34 @@ function saveRow(save) {
       row.accountInput.focus();
       return;
     }
+    const password = row.passwordInput?.value || (row.passwordInput?.required ? "" : undefined);
+    if (password === "") {
+      row.passwordInput.setAttribute("aria-invalid", "true");
+      setNote(row.error, msg("savePasswordRequired"), true);
+      row.passwordInput.focus();
+      return;
+    }
+    if (row.passwordInput) row.passwordInput.type = "password";
     setNote(row.error);
     row.operation = "retry"; updateSaveRow(row);
     try {
-      if (lastState !== "unlocked") await connectAndRender();
+      // Commit typed credentials before any native unlock prompt can close the
+      // popup. The queue connects as needed; its Unlock button can reissue a PIN.
+      if (!row.passwordInput && lastState !== "unlocked") await connectAndRender();
       const version = saveSnapshotVersion;
-      const result = await send({ type: "retrySave", saveId: row.save.id, username });
-      if (saveRows.get(row.save.id) !== row) return;
+      const result = await send(local ? { type: "saveManualPassword", tabId: save.tabId, origin: save.origin,
+        submissionId: save.id, accountRequired: save.accountRequired, username, password } :
+        { type: "retrySave", saveId: row.save.id, username, password });
+      if ((local ? manualDraft : saveRows.get(row.save.id)) !== row) return;
       if (version === saveSnapshotVersion) renderSaves(result.saves, result.saveRecoveryError, !result.ok);
+      if (local && result.ok) {
+        closeManualDraft();
+        saveRows.get(result.saveId)?.item.scrollIntoView({ block: "nearest" });
+        return;
+      }
       if (!result.ok && !["submitted", "skipped", "expired"].includes(row.save.status)) {
-        setNote(row.error, responseText(result, "saveFailed"), true);
+        const storageFailure = row.passwordInput && result.errorKey === "saveStorageFailed";
+        setNote(row.error, storageFailure ? msg("saveEditorFailed") : responseText(result, "saveFailed"), true);
         if (result.errorKey === "saveAccountRequired") {
           row.accountInput?.setAttribute("aria-invalid", "true");
           row.accountInput?.focus();
@@ -612,6 +720,7 @@ function saveRow(save) {
   });
   row.cancel.addEventListener("click", async () => {
     if (row.operation) return;
+    if (local) { closeManualDraft(); return; }
     row.operation = "cancel"; updateSaveRow(row);
     try {
       const version = saveSnapshotVersion;
@@ -653,21 +762,33 @@ function renderSaves(saves, recoveryError, preserveMissing = false) {
     }
     const ids = new Set(saves.map(save => save.id));
     for (const [id, row] of saveRows) {
-      if (!ids.has(id)) { row.item.remove(); saveRows.delete(id); }
+      if (!ids.has(id)) {
+        if (manualDraft === row) closeManualDraft();
+        row.item.remove(); saveRows.delete(id);
+      }
     }
     const focused = document.activeElement;
     const selection = focused?.matches("#save-list input") ? [focused.selectionStart, focused.selectionEnd] : null;
-    for (const [index, save] of saves.entries()) {
+    let index = 0;
+    for (const save of saves) {
       let row = saveRows.get(save.id);
       if (!row) { row = saveRow(save); saveRows.set(save.id, row); }
       row.save = save; updateSaveRow(row);
+      // Keep a captured review in the same editor as a blank manual draft.
+      // Once confirmed, it belongs back in the queue with its delivery status.
+      if (manualDraft === row) {
+        if (row.passwordInput) continue;
+        closeManualDraft();
+      }
       if (list.children[index] !== row.item) list.insertBefore(row.item, list.children[index] || null);
+      index++;
     }
     if (selection && focused.isConnected && document.activeElement !== focused) {
       focused.focus({ preventScroll: true }); focused.setSelectionRange(...selection);
     }
   } else for (const row of saveRows.values()) updateSaveRow(row);
-  section.hidden = !saveRows.size && !saveRecoveryError;
+  if (manualDraft?.local) updateSaveRow(manualDraft);
+  section.hidden = !list.children.length && !saveRecoveryError;
 }
 // Repaint in place: no connection, credential request or input replacement.
 function renderLanguage() {
@@ -681,6 +802,7 @@ function renderLanguage() {
   for (const item of list.children) labelAccount(item);
   labelRefill();
   for (const row of saveRows.values()) updateSaveRow(row);
+  if (manualDraft?.local) updateSaveRow(manualDraft);
   if (recoveryNotice) {
     recoveryRetry.textContent = t('retry');
     recoveryNotice.textContent = saveRecoveryError ? t('saveRecoveryFailed') : '';
@@ -716,6 +838,10 @@ function attachStatePort() {
     reconnectTimer = setTimeout(attachStatePort, 1000);
   });
 }
-window.addEventListener("pagehide", () => { clearTimeout(reconnectTimer); pinInput.value = ""; });
+window.addEventListener("pagehide", () => {
+  clearTimeout(reconnectTimer);
+  pinInput.value = generatedPasswordInput.value = "";
+  for (const input of document.querySelectorAll(".save-password input")) input.value = "";
+});
 attachStatePort();
 connectAndRender();

@@ -9,78 +9,34 @@
 <h1 align="center">FAPassword</h1>
 
 <p align="center">
-  A Chromium extension that talks to Apple Passwords (iCloud Keychain) on macOS and autofills your logins, without the official extension's headaches.
+  A lightweight Chromium extension that uses your live Apple Passwords vault on macOS.
 </p>
 
 <p align="center">
-  <a href="https://fapassword.pages.dev">Website</a> · <a href="https://github.com/yinyu985/FAPassword#install">Install</a>
+  <a href="https://fapassword.pages.dev">Website</a> · <a href="#features">Features</a> · <a href="#install">Install</a> · <a href="#comparison">Compare</a> · <a href="https://ko-fi.com/yinyu985">Ko-fi</a>
 </p>
 
----
+Save a password on your iPhone and fill it in Chrome, Edge, Brave or Helium on your Mac. FAPassword connects directly to Apple Passwords, so there’s nothing to export and no second vault to maintain.
 
-Apple's official iCloud Passwords extension for Chrome sits at 2.3 out of 5 across ~2,600 ratings. It forgets your session and re-asks for the 6-digit code every few hours, throws an "Enable AutoFill" balloon on top of one-time-code boxes, and fights Chrome's own password manager. This is a replacement client.
+<a id="features"></a>
 
-It speaks the same native-messaging protocol Apple's extension uses (`com.apple.passwordmanager`): an SRP-6a handshake where the 6-digit code your Mac shows you is the shared secret, then an AES-GCM encrypted channel for the password queries. Same vault, same OS authorization, with saner client behavior.
+## Features
 
-It connects to the live vault, lists the logins for the current site, and fills them. During one running browser session, it normally asks for the Apple verification code once. A full browser quit/restart or native-helper disconnect requires a fresh code because the session key intentionally exists only in memory.
-
-## Paste-friendly Apple verification code
-
-The 6-digit code box accepts a **direct paste**. When your Mac shows the code, grab it with a screen OCR and paste whatever comes out — spaces, dashes, line breaks, full-width digits and stray glyphs are all filtered down to the six digits, and verification starts the moment all six are in. No hunting for keys, no hand-untangling a mangled OCR string.
-
-As long as the OCR got six digits right, pasting `123 456`, `1234 56` or `123.456` all verify as `123456` — you never have to type the code by hand.
-
-This Apple verification code authenticates the extension to the native helper. It is not a website OTP/TOTP feature: FAPassword does not read, generate, or fill website one-time codes. It only recognizes known OTP fields so password suggestions stay away from them.
-
-## What it fixes
-
-| The complaint about Apple's extension | What this does |
-|---|---|
-| re-prompts for the 6-digit code after every restart and sometimes repeatedly during one browser session | the live native-messaging port keeps the worker and session alive for the current browser process, avoiding needless re-pairing during that session; a full quit/restart or real disconnect still requires a fresh code ([protocol.js](src/protocol.js)) |
-| "Enable AutoFill" balloon on every field, including OTP boxes | FAPassword does not provide OTP/TOTP filling; it recognizes known OTP fields and excludes them from login suggestions. Known search/contact fixtures are likewise excluded, while unlabelled custom widgets remain heuristic ([field-policy.js](src/field-policy.js)) |
-| 100% CPU / typing lag | focus triggers classification; typing only dismisses stale offers/cancels pending fills, without a document scan or native query |
-| re-downloads every image on hover to scan for QR codes | there's no image or QR scanning here at all |
-| fills the wrong field or wrong origin | fills bind the exact origin, frame, document, request and field references; eligibility is rechecked before each write |
-
-You fill two ways: the inline dropdown when you focus a login field, or the toolbar popup. Both run through the same origin-checked, OS-authorized path.
-
-The toolbar popup also has two explicit utilities at the bottom: open Apple Passwords to maintain credentials, and generate a strong password. With the optional native helper installed or updated (`./native/install.sh`), Open Apple Passwords first launches the standalone app and automatically falls back to password settings if launch fails. Without a compatible helper, the button uses the macOS settings link (or Apple's instructions if the OS version is unavailable). The generator lets you choose an 8–64 character length and whether to include special characters. Generated values stay in the popup until you explicitly copy them; they are not sent to the background or persisted. Focusing a new-password field also exposes direct fill options in the inline menu.
-
-## The catch you should know about first
-
-This is a sideload-from-GitHub tool. It can't go on the Chrome Web Store, and the reason is in macOS itself.
-
-macOS 14+ ships a native helper called `PasswordManagerBrowserExtensionHelper`. On macOS 15.4 and later that helper only accepts connections from two hard-coded extension IDs, Apple's own Chrome and Edge extensions. Those IDs are compiled into the signed system binary, and it refuses everything else.
-
-So to connect at all, this extension's `manifest.json` carries the public `key` from Apple's extension, which makes Chrome assign it the one ID the helper accepts: `pejdijmoenmkgeppbflobdenhhabjlaj`. That's the only way a Chrome extension reaches the helper on current macOS.
-
-What that means for you:
-
-- it works when loaded unpacked for personal use
-- it can't be published to the Web Store, because that ID and key belong to Apple
-- you have to disable Apple's official iCloud Passwords extension first, since two extensions can't share one ID in the same profile
-
-For a publishable browser client, Firefox is the path that works, see [au2001/icloud-passwords-firefox](https://github.com/au2001/icloud-passwords-firefox). Chrome is locked to Apple's IDs.
-
-### Why an own-ID version isn't possible
-
-On macOS 15.4+, reading the live vault needs either Apple's native helper (which demands one of Apple's two IDs) or an Apple-only keychain entitlement. Every other route dead-ends:
-
-| Route | What happened |
-|---|---|
-| spawn the helper via a proxy native host | killed by the helper's parent launch constraint, the parent has to be a whitelisted browser |
-| own extension ID into the helper | rejected, the allowed IDs are hardcoded in the signed binary |
-| `security` CLI / `Security.framework` | returns 0 synchronizable items, it can't see the iCloud vault |
-| read `keychain-2.db` directly | the SQLite is readable but the password blobs are encrypted, keys gated by Apple-only entitlements |
-| Apple's [`password-manager-resources`](https://github.com/apple/password-manager-resources) contribution process | only authorizes browsers by signing identity through OS updates, no path for a third-party extension |
-
-Borrowing Apple's key is the only available route for this Chromium integration.
+- **Pick an account right in the login field.** Use ↑ / ↓ to choose, Enter to fill and Esc to dismiss, or pick from the toolbar. On a two-step login, filling the username doesn’t read the password.
+- **Save after signing in.** Even if the form is gone, click **Save password** in the toolbar. The site is filled in for you. Keep any login details still available on the page, edit or enter the rest, then confirm on your Mac.
+- **Generate a strong password where you need it.** Pick a suggestion in a new-password field to fill it and its confirmation without touching the current password. The toolbar generator supports 8–64 characters and optional symbols.
+- **Paste the six-digit pairing code in one go.** Spaces, line breaks and full-width digits are handled automatically. You usually pair once per browser session, then again after a full restart or a lost connection.
+- **Refresh without overwriting the form.** Changed a password on your iPhone? Once iCloud syncs it to your Mac, click **Refresh accounts** to clear the old cache. Pick the account again when you’re ready to fill.
+- **Choose when to save.** Saving is manual by default. Enable **Settings → Automatically request password saving** for prompts on submission. Review, retry or cancel pending requests in the toolbar.
+- **Keep card autofill.** Control browser password prompts and address autofill separately without changing payment autofill settings.
+- **Switch languages.** Follow your browser’s language or choose English or Simplified Chinese in **Settings → Language**.
 
 ## Requirements
 
-- macOS 14 (Sonoma) or later, signed into iCloud with Passwords on
-- Chrome, Edge, Chromium, Brave, or Helium (native-helper acceptance can vary by macOS/browser build)
-- Apple's official iCloud Passwords extension removed or disabled
+- macOS 14 Sonoma or later, signed in to iCloud with Passwords & Keychain enabled.
+- Chrome, Edge, Chromium, Brave or Helium. Support depends on the native helper installed with your macOS version.
+
+<a id="install"></a>
 
 ## Install
 
@@ -88,112 +44,120 @@ Borrowing Apple's key is the only available route for this Chromium integration.
 git clone https://github.com/yinyu985/FAPassword.git
 ```
 
-1. disable Apple's official iCloud Passwords extension (it claims the same ID)
-2. open `chrome://extensions` and turn on Developer mode (top right)
-3. click Load unpacked and pick the `FAPassword` folder
-4. confirm the ID reads `pejdijmoenmkgeppbflobdenhhabjlaj`
-5. click the toolbar icon, type the 6-digit code your Mac shows, done
-6. go to a site with a saved login and fill it
+1. Disable Apple’s official iCloud Passwords extension in the same browser profile. The two extensions share an ID and cannot run together.
+2. Open `chrome://extensions` and enable Developer mode.
+3. Choose **Load unpacked** and select the `FAPassword` directory.
+4. Confirm the extension ID is `pejdijmoenmkgeppbflobdenhhabjlaj`.
+5. Click the toolbar icon. Enter the six-digit code from your Mac in the extension popup.
+6. Open a site with a saved login and pick an account to fill.
 
-### Optional: turn off browser password saving
+<a id="comparison"></a>
 
-The popup can hide browser save-password prompts through `passwordSavingEnabled`. This API does not promise to disable every password autofill surface. The separate address toggle controls `autofillAddressEnabled`; it does not control payment autofill. See [Chrome's privacy API](https://developer.chrome.com/docs/extensions/reference/api/privacy). Enforcing password saving off for the current browser through macOS managed policy requires the optional helper:
+## Comparison with Apple’s extension
+
+**A password manager should know the difference between Google Search and a login form.** [One Chrome user][search] got a username suggestion in the Google search box.
+
+And then there’s “Save password?” [TidBITS][tidbits] sometimes got no prompt after typing a login. [Arc users on macOS 26.4][repeat-save] reported the opposite: a prompt after **every sign-in**.
+
+| Reported with Apple’s extension | How FAPassword handles it |
+|---|---|
+| No save prompt, and the login form is gone. [TidBITS review][tidbits] | Click **Save password** in the toolbar. The site is filled in. Edit the account and enter or replace the password, then confirm on your Mac. A password that was never captured must be re-entered. |
+| Another save prompt for the same login. [Arc post][repeat-save] | Automatic requests are **off by default**. If you opt in, FAPassword can skip an unchanged login it just filled. |
+| Autofill prompts in search or one-time-code fields. [Search report][search] · [OTP report][field-report] | Skips recognized search and verification fields. It does not fill website verification codes. |
+| The popup covers the password fields and won’t go away. [Original post](https://www.reddit.com/r/MacOS/comments/1uc9kfj/how_to_dismiss_the_icloud_passwords_autofill/) | Press **Esc**, click outside, or start typing to dismiss it. |
+| The list disappears before you can click or never appears at all. [Flicker thread](https://www.reddit.com/r/iCloud/comments/1j9ttmi/) · [Missing dropdown report](https://www.reddit.com/r/applehelp/comments/1h1tv3k/) | Select with **↑ / ↓** and **Enter**, or use the toolbar. **Refresh accounts** reloads the list without filling anything. |
+| Signing up opens another app instead of suggesting a strong password. [Original post](https://www.reddit.com/r/iCloud/comments/1hc5klx/) | Generate a password right in a new-password field and fill its confirmation too. The toolbar generator lets you choose 8–64 characters and optional symbols. |
+| Chrome stops filling credit cards. [Original post](https://www.reddit.com/r/chrome/comments/1gqbx5j/) | Password prompts and address autofill have separate switches. FAPassword never changes Chrome’s payment autofill setting. |
+| Another six-digit pairing code? [Original post](https://www.reddit.com/r/MacOS/comments/1iromm8/how_to_get_rid_of_the_enable_password_autofill/) | Paste the whole code, even with spaces, dashes or full-width digits. The session usually lasts until the browser quits or the helper disconnects. |
+
+These reports describe specific versions and setups. Your experience may differ. [All 24 comparisons and sources](COMPLAINTS.md)
+
+<details>
+<summary>16 more questions: what changes and what stays the same?</summary>
+
+| Question | What to expect from FAPassword |
+|---|---|
+| How do I undo “Never Save”? | On your Mac, open Passwords → Settings → [Show Excluded Websites](https://support.apple.com/en-ca/guide/passwords/mchlb01129d9/mac) and remove the site from the list. |
+| Can I fill without starting a save? | Yes. **Automatically request password saving** is a separate switch in Settings. |
+| What if “Open Passwords app” does nothing? [Original post](https://www.reddit.com/r/ApplePasswordApp/comments/1qc0g4i/chrome_extension_broken_v320/) | You can add a login in the popup. To manage existing entries, use the optional launcher or the settings shortcut. |
+| Email on one page, password on the next? [TidBITS review][tidbits] | You still pick twice. The first step fills the email without reading the password. |
+| Why does the site ignore a filled field until I edit it? [Developer’s post][field-report] | FAPassword sends `input` and `change` events. Some sites still reject synthetic input. |
+| Will it separate logins for different subdomains? [Keychain user’s post](https://www.reddit.com/r/MacOS/comments/16xtbqg/keychain_passwords_on_subdomains/) | The extension sends the login frame’s host and non-default port to Apple. Apple decides which accounts match. |
+| What if Chrome and Apple both show suggestions? [Chrome Community post](https://support.google.com/chrome/thread/383480749/chrome-autofill-keeps-popping-up-while-having-the-icloud-keychain-active?hl=en) | You can turn off browser save prompts. That won’t necessarily hide every autofill suggestion. |
+| Will pages load and typing feel faster? [Slow pages on Windows](https://www.reddit.com/r/applehelp/comments/15dqbkf/) · [Typing lag in the upstream comparison](https://github.com/ManiForoughi2/open-passwords) | FAPassword doesn’t scan images for QR codes. We haven’t benchmarked the two extensions side by side. |
+| How do I tell if it’s unlocked on a dark toolbar? | Red means not ready. The icon returns to white after unlock. Hover for status. |
+| Can a page disguise a password suggestion? [Macworld, 2025](https://www.macworld.com/article/2889403/if-you-use-icloud-passwords-on-chrome-or-firefox-your-data-may-be-at-risk.html) | The extension rechecks the document, fields and visibility before filling. That doesn’t rule out every deceptive page. |
+| What if the pairing code never appears? [Windows post](https://www.reddit.com/r/iCloud/comments/1qmi91w/does_the_icloud_passwords_browser_extension_work/) | Click **Request a new code**. The Apple helper must be available to issue it. |
+| Where do I enter the six digits? [Windows post](https://apple.stackexchange.com/questions/440077/icloud-extension-in-chrome-asks-for-a-code-to-be-entered-where) | Paste them into the FAPassword toolbar popup, never into a website’s verification field. |
+| What if verification fails? | Connection errors and verification failures are reported separately. Request a fresh code if yours has expired. |
+| Why ask for Touch ID after unlock? [Chrome post](https://www.reddit.com/r/chrome/comments/17gmggk/) | Pairing the extension and authorizing a password read are different steps. Listing accounts doesn’t read their passwords. |
+| Does it work on Linux? | No. FAPassword requires the macOS helper. |
+| Does it work on Windows? | No. Apple’s extension works with [iCloud for Windows](https://support.apple.com/en-euro/guide/icloud-windows/icw2babf5e03/icloud). |
+
+</details>
+
+If you want your browser extension to generate verification codes for websites, [Apple’s extension](https://chromewebstore.google.com/detail/icloud-passwords/pejdijmoenmkgeppbflobdenhhabjlaj) is the better fit. FAPassword handles logins and passwords only.
+
+[search]: https://www.reddit.com/r/chrome/comments/1ofm0ws/
+[tidbits]: https://tidbits.com/2024/04/01/using-apples-icloud-passwords-outside-safari/
+[repeat-save]: https://www.reddit.com/r/ArcBrowser/comments/1s30t3p/macos_264_icloud_passwords_extension_asks_to_save/
+[field-report]: https://www.reddit.com/r/SideProject/comments/1ujgkm9/
+
+## Important limitations
+
+- **Not available on the Chrome Web Store.** macOS only accepts Apple's two hard-coded extension IDs for the native helper. FAPassword uses Apple's public key to obtain that ID, so it has to be loaded unpacked by the user.
+- **A full browser restart requires a new verification code.** Session keys intentionally exist only in memory.
+- **macOS may ask for Touch ID or your login password** whenever a password is read. That prompt belongs to Apple's helper.
+- **No passkeys, TOTP management or QR scanning.** FAPassword only handles logins and passwords.
+- **It depends on Apple's private helper.** macOS or browser changes can break it. Linux is not supported.
+
+## Privacy and security
+
+- Verification codes, session keys and passwords stay in memory only; nothing is written to logs or persistent storage.
+- Password queries use the native SRP-6a handshake and AES-GCM session encryption.
+- Passwords are returned to a page only after you explicitly choose an account.
+- Suggestions live in a closed shadow root; fills are bound to the exact document, request and field and rechecked before writing.
+- Credential features are enabled on HTTPS pages and explicit loopback addresses only.
+
+## Optional: browser password prompts
+
+The popup can hide the browser's save-password prompt and disable address autofill separately. To also block the current browser from saving new passwords through a macOS policy, install the optional helper and restart that browser completely:
 
 ```bash
-./native/install.sh   # registers a tiny native helper, macOS only
+./native/install.sh
 ```
 
-Then fully quit and reopen your browser (`Cmd+Q`). The **Turn off browser password saving** toggle builds a configuration profile for the **launching browser only** and opens it for your approval. The policy prevents new passwords from being saved; previously saved browser passwords can still be used. The UI names the affected browser. A forced policy counts as active only when its actual Boolean value is false; policies for other browsers are ignored. Re-run the installer to update older helper copies. Existing legacy profiles that cover several browsers must be removed manually in System Settings before switching to the scoped profile. The helper accepts messages solely from this extension's ID and only opens Apple Passwords, password settings, that profile or the System Settings profile pane. `./native/uninstall.sh` removes the helper registration; an installed profile must be removed by you in System Settings.
-
-## How it works
-
-```
-popup.js / content.js
-        │  runtime messages
-        ▼
-background.js  ──  owns the live native port and rejects stale/disconnected work
-        │
-        ▼
-protocol.js  ──  chrome.runtime.connectNative("com.apple.passwordmanager")
-        │            GET_CAPABILITIES → m0 (challenge/PIN) → m2 (verify) → queries
-        ▼
-srp.js + crypto.js   SRP-6a (RFC 5054, 3072-bit) + AES-GCM session
-        ▼
-PasswordManagerBrowserExtensionHelper (macOS native, talks to iCloud Keychain)
-```
-
-## What it doesn't fix
-
-- a full browser quit/restart requires a fresh Apple verification code. The session key is deliberately memory-only and cannot survive the browser process.
-- the macOS authorization prompt. when the helper reads a password, macOS itself asks for Touch ID or your login password. that's the per-credential `RequiresUserAuthenticationToFill` flag set by the vault. Chrome's built-in manager skips it only because it keeps passwords in its own database instead of the iCloud vault, and removing it would mean giving up live vault access.
-- no Linux. same as Apple, the native helper only exists on macOS and Windows.
-- no passkey or TOTP management. out of scope, this reads passwords and login names.
-- it still rides on Apple's helper. if Apple changes or breaks it, like past macOS updates have, this breaks too.
+The **Disable browser password saving** switch then opens the macOS profile prompt for the browser that launched the helper. Existing saved passwords remain usable. Run `./native/uninstall.sh` to remove the helper; remove any installed profile manually in System Settings.
 
 ## Troubleshooting
 
-### Your Mac shows a code, but the extension says it is incorrect
+- **The extension says the code is wrong.** Each code belongs to one handshake and is invalidated after one attempt. Click **Request a new code** and enter the newly displayed code.
+- **Fill hangs after Touch ID.** Password reads time out after two minutes so late replies cannot apply to another request. Pick the account again; if it keeps happening, quit the browser completely and reopen it.
+- **Strange behavior with both extensions enabled.** Disable Apple's official iCloud Passwords extension. Both cannot own the same extension identity.
 
-A code belongs to one handshake. The helper ends that handshake as soon as it checks a code, right or wrong. A new handshake puts a new code on screen and ends the old one. The old prompt can stay visible after its code is dead.
+## Support
 
-Clicking the inline unlock entry requests a fresh code, even if you dismissed the previous system window. The extension popup then reuses that challenge so it does not issue a second code. After a failed attempt, one shared status area explains which code to enter. You can also select **Request a new code** in the popup.
-
-A code expires after 3 minutes. After that, the extension asks your Mac for a new code instead of checking the old one.
-
-### Filling remains stuck after a Touch ID prompt
-
-A password read is allowed up to 2 minutes. If Apple's helper never replies and never disconnects,
-FAPassword closes that ambiguous native stream so a late reply cannot be applied to another request.
-Select the login again to reconnect. If it repeats, fully quit the browser and reopen it.
-
-### The official Apple extension behaves strangely alongside FAPassword
-
-Do not enable both at once. The native helper requires Apple's accepted extension identity, so the
-two extensions collide at the integration boundary and can race for prompts and field handling.
-
-## Security notes
-
-- the session key lives only in the worker's memory and is never written to disk
-- every password query is AES-GCM encrypted end to end with the helper
-- the PIN only derives the SRP shared key, it isn't stored
-- PIN entry stays in the extension popup; account suggestions render in a closed Shadow DOM
-- password delivery binds an exact document/request/field and refuses HTTP except explicit loopback hosts (`localhost`, subdomains of `.localhost`, `127.0.0.1`, `[::1]`); `.test` and private-network HTTP hosts are not exceptions
-- closed Shadow DOM protects suggestion contents, while top-layer positioning, hit-testing and trusted interaction checks defend the reproduced redressing cases; this is not a proof against all hostile page rendering techniques
-- passwords are cached in memory for at most two minutes, with expiry checked on reads; session changes and save handoffs invalidate caches
-- reading a password can trigger a Touch ID prompt, that's the helper, not this extension
-
-## Saving and refresh behavior
-
-Refresh updates the account list and invalidates both credential caches. It does not read or fill a password. **Fill again** is a separate explicit action that retains the original login frame. Generated passwords target only recognized new-password and confirmation fields.
-
-**Automatic password saving is off by default.** Signing in or generating a password does not create a save request. To save, enter the password on the page and, **before submitting the form**, choose **Save password from this page** in the toolbar popup. Check the site, correct the account if needed, then confirm saving. A blank account is allowed only if Apple Passwords supports it and the form did not present multiple possible accounts. This does not change browser password prompts or autofill.
-
-If you enable **Automatically request password saving** in Settings, trusted native submits and explicit credential actions are observed separately from typing, IME confirmation, cancellation and Next/Continue controls. Native controls must actually submit; custom actions need credential-field or form removal within three seconds, not just a button label or temporarily disabled fields. Native submissions retain values at the submit boundary rather than reading reset defaults, and generated candidates update after synchronous input handlers. Constraint validation and password-confirmation checks apply. Visible readonly credentials may be read for saving but never filled. Closed shadow roots and unsupported cross-origin frames are not inspected. Server-side registration success cannot be established from DOM events alone.
-
-With automatic saving enabled, generated inline passwords create a three-minute review candidate in the popup; generation alone never sends a save command. Ambiguous or missing accounts retain the password for explicit account entry rather than discarding it. Pending candidates survive service-worker termination using `chrome.storage.session` (browser memory, trusted extension contexts only; never local/sync storage). Browser shutdown or extension reload clears that memory. Recovered queued requests require fresh confirmation; recovered in-flight sends become uncertain and are never automatically replayed. This also prevents an old snapshot from automatically sending a request whose cancellation could not be written. Queued saves use their remaining three-minute lifetime while waiting behind native authentication. Duplicate delivery of the same submission ID is suppressed, but distinct user submissions are not. The queue evicts completed entries first and explicitly rejects overflow without dropping active passwords.
-
-The popup shows review, account-needed, waiting, failed, uncertain, expired and sent states with confirm/retry/cancel controls. Account drafts and focus survive unrelated updates. Cancellation is acknowledged only after a password-free cancellation record is retained; write failures remain visible and retryable. Recovery read failures explicitly show an unknown queue and allow retry without overwriting it. Only opt-in automatic saves may open the extension popup when locked. A toolbar badge shows pending requests after navigation. Expired requests appear only in the popup and do not count toward the badge. Like Apple's client, saving sends a one-way command; it does not wait for a save reply or block subsequent queries. A successful send proves neither approval nor persistence in the vault. Check Apple Passwords before retrying an uncertain request. Cancelling a local request cannot undo a native operation already received by macOS.
-
-FAPassword distinguishes ordinary login, new-account and website password-change submissions so Apple can show the appropriate save or update confirmation. Loopback HTTP pages are useful for capture and handoff diagnostics only: the real helper may accept a `localhost`/`127.0.0.1` request without creating a searchable item. Validate real vault persistence on an HTTPS site.
+FAPassword is free and open source. If it makes your daily browsing easier, you can [buy me a coffee on Ko-fi](https://ko-fi.com/yinyu985).
 
 ## Development
 
-Product behavior, UI hierarchy, saving rules and security boundaries are defined in [SPEC.md](SPEC.md) (Chinese).
+Product behavior, UI rules and security boundaries are defined in [SPEC.md](SPEC.md) (Chinese).
 
-`npm test` checks fill, save and page policies with Node's built-in test runner. It does not launch a browser, access Apple Passwords, or require test dependencies.
+```bash
+npm test          # credential, fill and save-policy tests
+npm run check     # syntax, locale, manifest and generated-bundle checks
+npm run build     # rebuild bundles and update the versioned dist directory
+```
 
-`npm run check` validates JavaScript, shell/Python syntax, locales, and manifest resources.
-The root extension loads the checked-in `src/background.bundle.js` and `src/language.bundle.js`.
-After editing worker sources or locale catalogs, run `npm run bundle:background` or `npm run build`.
-`npm run check` rejects stale bundles. `npm run build` updates the versioned directory under `dist/` with identical bundle bytes,
-replaces files atomically and preserves other installed versions. If the target directory contains an unexpected file, the build stops before writing. Move the reported file out and rebuild. Load the resulting directory or the project root.
+The root extension loads the checked-in `src/background.bundle.js` and `src/language.bundle.js`. After editing worker sources or locale catalogs, run `npm run bundle:background` or `npm run build`.
 
-## Credits
+## Credits and license
 
-The protocol implementation is derived from [au2001/icloud-passwords-firefox](https://github.com/au2001/icloud-passwords-firefox) (Apache-2.0). See [`NOTICE`](./NOTICE).
+Thanks to the authors and contributors of both upstream projects:
 
-## License
+- **[ManiForoughi2/open-passwords](https://github.com/ManiForoughi2/open-passwords)** is the Chromium extension we forked. We redesigned the save flow to support manual entry after a form disappears and retries after a failed request. We also added a language switch and tightened field checks before filling.
+- **[au2001/icloud-passwords-firefox](https://github.com/au2001/icloud-passwords-firefox)** is the source of the protocol implementation we inherited through Open Passwords. [Open Passwords’ NOTICE](https://github.com/ManiForoughi2/open-passwords/blob/main/NOTICE) credits this Firefox project for the native messaging, SRP-6a handshake and AES-GCM session code.
 
-Apache-2.0. See [`LICENSE`](./LICENSE).
+FAPassword and both upstream projects are licensed under Apache-2.0. See [`NOTICE`](./NOTICE) for attribution and [`LICENSE`](./LICENSE) for the terms.
 
 Not affiliated with or endorsed by Apple Inc.

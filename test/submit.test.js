@@ -7,8 +7,9 @@ import { runInNewContext } from 'node:vm';
 // Drive the shipped event handlers in memory; no browser, native host or real credentials.
 import { createLanguage } from '../src/language.js';
 const content = await readFile(new URL('../src/content.js', import.meta.url), 'utf8');
-async function fixture({ generation = false, preparation = false } = {}) {
+async function fixture({ generation = false, preparation = false, manual = false } = {}) {
   const listeners = {}, saves = [], tasks = new Map();
+  let onMessage, documentKey;
   const document = { addEventListener(type, fn) { (listeners[type] ??= []).push(fn); } };
   const window = { addEventListener() {} }; window.top = window;
   class Element { getRootNode() { return document; } matches() { return false; } }
@@ -26,13 +27,14 @@ async function fixture({ generation = false, preparation = false } = {}) {
   runInNewContext(page, {
     FAPASSWORD_LANGUAGE: createLanguage, crypto: webcrypto, document, window, Event, Element, HTMLInputElement, ShadowRoot: class {}, MutationObserver: class { observe() {} disconnect() {} },
     location: { protocol: 'https:', ancestorOrigins: [] }, FAPASSWORD_PAGE_POLICY: { allows: () => true },
-    FAPASSWORD_FIELDS: { classify: () => ({ inputs: preparation ? [...fields(), account] : fields(), passwords: fields(), usernames: preparation ? [account] : [] }), scopeFor: () => form,
+    FAPASSWORD_FIELDS: { classify: () => ({ inputs: preparation || manual ? [...fields(), account] : fields(), passwords: fields(), usernames: preparation || manual ? [account] : [] }), scopeFor: () => form,
       isPasswordish: e => e.type === 'password', isUsernameField: e => e === account,
-      isLoginField: () => true, isReadable: () => true, isFillable: () => true, everPassword: new WeakSet(),
+      isLoginField: () => true, isReadable: () => true, isExposed: input => !input.covered, isFillable: () => true, everPassword: new WeakSet(),
       isVisible: () => true, isNewPasswordField: () => generation, attrBlob: () => '' },
     setTimeout(fn, ms) { tasks.set(fn, ms); return fn; }, clearTimeout(fn) { tasks.delete(fn); },
-    chrome: { storage: { local: { get: async () => ({ automaticSave: !generation }) } }, runtime: { onMessage: { addListener() {} },
-      async sendMessage(m) { if (m.type === 'resolveSave') saves.push(m.password); return { ok: true }; } } },
+    chrome: { storage: { local: { get: async () => ({ automaticSave: !generation && !manual }) } }, runtime: { id: 'fixture',
+      onMessage: { addListener(fn) { onMessage = fn; } },
+      async sendMessage(m) { if (m.type === 'frameReady') documentKey = m.documentKey; if (m.type === 'resolveSave') saves.push(m.password); return { ok: true }; } } },
   });
   await new Promise(resolve => setImmediate(resolve));
   function emit(type, target, extra = {}) {
@@ -40,8 +42,32 @@ async function fixture({ generation = false, preparation = false } = {}) {
   }
   function tick() { for (const [fn, ms] of [...tasks]) if (!ms && tasks.delete(fn)) fn(); }
   return { field, confirm, account, prepare: window.prepare, form, emit, tick, saves, generate: value => window.generate(field, value),
+    read: () => new Promise(resolve => onMessage({ type: 'readPagePassword', documentKey }, { id: 'fixture' }, resolve)),
     enter: () => emit('keydown', field, { key: 'Enter' }) };
 }
+
+test('manual review can read just the visible login account, never reviving a disappeared password', async () => {
+  const f = await fixture({ manual: true });
+  f.account.value = 'fixture-account'; f.field.value = 'fixture';
+  assert.equal((await f.read()).credential.password, 'fixture');
+  f.field.covered = true;
+  assert.equal((await f.read()).credential.password, undefined);
+  f.field.isConnected = false;
+  const partial = await f.read();
+  assert.equal(partial.credential.username, 'fixture-account'); assert.equal('password' in partial.credential, false);
+  f.account.covered = true;
+  assert.equal((await f.read()).credential, null);
+  assert.deepEqual(f.saves, []);
+});
+
+test('manual review does not preselect mismatched passwords', async () => {
+  const f = await fixture({ manual: true, generation: true });
+  f.account.value = 'fixture-account'; f.field.value = 'one'; f.confirm.value = 'two';
+  const response = await f.read();
+  assert.equal(response.errorKey, 'errorPasswordConfirmation'); assert.equal(response.username, 'fixture-account');
+  assert.equal('credential' in response || 'password' in response, false);
+  assert.deepEqual(f.saves, []);
+});
 
 test('preparation requires an explicit password field or a unique current-password candidate', async () => {
   const f = await fixture({ preparation: true });

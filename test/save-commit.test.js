@@ -13,24 +13,25 @@ async function fixture(t, initial = []) {
   const event = { addListener() {} };
   let client, handle, stored = initial.map(s => ({ username: 'fixture', password: 'fixture', manual: true,
     submissionId: s.id, target: { documentId: 'doc', documentKey: 'key', frameUrl: tab.url }, ...s }));
-  const api = { beforeWrite: async () => {}, writes: [], calls: 0, username: 'sample' };
+  const api = { beforeWrite: async () => {}, writes: [], calls: 0, username: 'sample', sent: [], tab, frame, automatic: true };
   const call = (type, data = {}, sender = ui) => new Promise(resolve => handle({ type, ...data }, sender, resolve));
   const boot = async () => { await import(`../src/background.js?commit=${++generation}`); await call('getState'); await turn(); };
   globalThis.chrome = {
     runtime: { id, getURL: path => `chrome-extension://${id}/${path}`, onInstalled: event, onStartup: event,
       onConnect: event, onMessage: { addListener(fn) { handle = fn; } } },
     tabs: { onRemoved: event, async query() { return [tab]; }, async sendMessage(_tab, msg) {
+      if (api.noScript) throw Error('no receiver');
       if (msg.type === 'describeFrame') { await call('frameReady', { documentKey: 'key' }, frame); return { ok: true, documentKey: 'key' }; }
-      if (msg.type === 'readPagePassword') return { ok: true, credential: { username: api.username, password: 'fixture' } };
+      if (msg.type === 'readPagePassword') return api.page ?? { ok: true, credential: { username: api.username, password: 'fixture' } };
       return { ok: true };
     } },
-    storage: { local: { async get() { return { automaticSave: true }; } }, session: { async setAccessLevel() {}, async get() { return { [key]: structuredClone(stored) }; },
+    storage: { local: { async get() { return { automaticSave: api.automatic }; } }, session: { async setAccessLevel() {}, async get() { return { [key]: structuredClone(stored) }; },
       async set(data) { const states = data[key].map(s => s.status); api.writes.push(states); await api.beforeWrite(states); stored = structuredClone(data[key]); } } },
   };
   t.mock.method(ApplePasswords.prototype, 'connect', function () {
     client = this; this.port = {}; this.session = { sharedKey: 'fixture' }; this._setState(State.Unlocked);
   });
-  t.mock.method(ApplePasswords.prototype, 'saveLogin', async () => { api.calls++; });
+  t.mock.method(ApplePasswords.prototype, 'saveLogin', async (...args) => { api.calls++; api.sent.push(args); });
   await boot(); api.writes.length = 0;
   t.after(async () => {
     api.beforeWrite = async () => {};
@@ -40,8 +41,119 @@ async function fixture(t, initial = []) {
   return Object.assign(api, { call, boot, rows: () => structuredClone(stored), stored: () => stored.map(s => s.status),
     draft: (submissionId = 'create', password = 'first-fixture') => call('resolveSave', { documentKey: 'key', draftId: 'draft', submissionId, review: true, username: 'one', password }, frame),
     edit: (value, documentKey = 'key') => call('updateSaveDraft', { documentKey, draftId: 'draft', credential: { username: value, password: `fixture-${value}` } }, frame),
+    allowBlank() { client.capabilities = { canSaveAccountWithEmptyUserName: true }; },
+    lock() { client._setState(State.NeedsPin); },
     relock() { client._setState(State.NeedsPin); client._setState(State.Unlocked); } });
 }
+
+const manualRequest = (draft, username = 'alice', password = 'fixture') => ({ tabId: draft.tabId, origin: draft.origin,
+  submissionId: draft.id, accountRequired: draft.accountRequired, username, password });
+async function waitForHandoff(f) {
+  for (let i = 0; i < 50 && !f.stored().includes('submitted'); i++) await new Promise(resolve => setTimeout(resolve, 2));
+  assert.deepEqual(f.stored(), ['submitted']); assert.equal(f.calls, 1);
+}
+
+test('no form or content script: confirm once from the popup, using only the actual site and port', async t => {
+  const f = await fixture(t);
+  f.automatic = false; f.noScript = true;
+  f.tab.url = 'https://site.example:8443/dashboard?code=private';
+  const { draft } = await f.call('reviewPagePassword');
+  assert.equal(draft.host, 'site.example:8443'); assert.equal(draft.username, '');
+  assert.deepEqual(f.writes, []); assert.equal(f.calls, 0);
+  const request = { ...manualRequest(draft, ' Alice ', ' test password '), frameUrl: 'https://wrong.example/', frameId: 99 };
+  assert.equal((await f.call('saveManualPassword', request, f.frame)).ok, false);
+  assert.equal((await f.call('saveManualPassword', { ...request, password: '' })).errorKey, 'savePasswordRequired');
+  assert.equal((await f.call('saveManualPassword', { ...request, username: ' ' })).errorKey, 'saveAccountRequired');
+  assert.deepEqual(f.writes, []);
+  const result = await f.call('saveManualPassword', request);
+  assert.equal(result.ok, true);
+  assert.equal(result.saves[0].manual, true); assert.equal('password' in result.saves[0], false);
+  assert.equal((await f.call('saveManualPassword', request)).saveId, result.saveId);
+  await waitForHandoff(f);
+  assert.deepEqual(f.sent[0].slice(0, 4), [1, draft.origin, ' Alice ', ' test password ']);
+  assert.equal(f.sent[0][4].frameId, 0); assert.equal(f.rows()[0].password, '');
+});
+
+test('manual save refuses unavailable pages, changed tabs and changed origins', async t => {
+  const f = await fixture(t);
+  f.page = { ok: true, credential: null };
+  const { draft } = await f.call('reviewPagePassword');
+  f.tab.id = 2;
+  assert.equal((await f.call('saveManualPassword', manualRequest(draft))).errorKey, 'saveSiteChanged');
+  f.tab.id = 1;
+  for (const url of ['https://elsewhere.example/', 'https://site.example:8443/', 'http://site.example/', 'chrome://settings/']) {
+    f.tab.url = url;
+    assert.equal((await f.call('saveManualPassword', manualRequest(draft))).errorKey, 'saveSiteChanged');
+    if (!url.startsWith('https:')) assert.equal((await f.call('reviewPagePassword')).ok, false);
+  }
+  assert.equal(f.calls, 0); assert.deepEqual(f.writes, []);
+});
+
+test('partial page credentials can seed the editor without creating a pending save', async t => {
+  const f = await fixture(t); f.allowBlank();
+  f.page = { ok: true, credential: { username: 'only-account' } };
+  const { draft } = await f.call('reviewPagePassword');
+  assert.equal(draft.username, 'only-account'); assert.equal(draft.accountRequired, false);
+  f.page = { ok: false, errorKey: 'errorPasswordConfirmation', username: 'only-account' };
+  const mismatch = (await f.call('reviewPagePassword')).draft;
+  assert.equal(mismatch.messageKey, 'savePasswordMismatch'); assert.equal('password' in mismatch, false);
+  f.page = { ok: true, credential: { username: '', needsAccount: true } };
+  const ambiguous = (await f.call('reviewPagePassword')).draft;
+  assert.equal(ambiguous.accountRequired, true);
+  assert.equal((await f.call('saveManualPassword', manualRequest(ambiguous, ''))).errorKey, 'saveAccountRequired');
+  assert.deepEqual(f.writes, []);
+  assert.equal((await f.call('saveManualPassword', manualRequest(draft, ''))).ok, true);
+  await waitForHandoff(f); assert.equal(f.sent[0][2], '');
+});
+
+test('an empty password in a focused third-party frame never seeds an account on the top-level site', async t => {
+  const f = await fixture(t);
+  Object.assign(f.frame, { url: 'https://login.example/', frameId: 7 });
+  await f.call('recordFocus', { documentKey: 'key' }, f.frame);
+  f.page = { ok: true, credential: { username: 'other-site' } };
+  const { draft } = await f.call('reviewPagePassword');
+  assert.equal(draft.host, 'site.example'); assert.equal(draft.username, '');
+  assert.deepEqual(f.writes, []);
+});
+
+test('a manual password waits for unlock even when automatic saving is off', async t => {
+  const f = await fixture(t); f.lock(); f.automatic = false; f.noScript = true;
+  const { draft } = await f.call('reviewPagePassword');
+  const result = await f.call('saveManualPassword', manualRequest(draft));
+  await turn();
+  assert.equal(result.ok, true); assert.equal(f.calls, 0);
+  assert.equal(f.rows()[0].messageKey, 'saveWaitingUnlock');
+  assert.equal('password' in (await f.call('getState')).saves[0], false);
+  f.relock(); await waitForHandoff(f);
+});
+
+test('manual admission failure leaves no duplicate queue entry; the popup can retry', async t => {
+  const f = await fixture(t); f.page = { ok: true, credential: null };
+  const request = manualRequest((await f.call('reviewPagePassword')).draft);
+  f.beforeWrite = async () => { throw Error('storage unavailable'); };
+  const failed = await f.call('saveManualPassword', request);
+  assert.equal(failed.errorKey, 'saveStorageFailed'); assert.deepEqual(failed.saves, []);
+  assert.equal(f.calls, 0); assert.deepEqual(f.stored(), []);
+  f.beforeWrite = async () => {};
+  assert.equal((await f.call('saveManualPassword', request)).ok, true);
+  await waitForHandoff(f);
+});
+
+test('a replacement password is committed only with explicit manual confirmation', async t => {
+  const f = await fixture(t);
+  f.page = { ok: true, credential: { username: 'alice', password: 'original', saveKind: 'change' } };
+  const { saveId, saves } = await f.call('reviewPagePassword');
+  assert.equal('password' in saves[0], false);
+  assert.equal((await f.call('retrySave', { saveId, password: '' })).errorKey, 'savePasswordRequired');
+  const request = { saveId, username: 'edited', password: 'replacement' };
+  f.beforeWrite = async () => { throw Error('storage unavailable'); };
+  assert.equal((await f.call('retrySave', request)).errorKey, 'saveStorageFailed');
+  assert.equal(f.rows()[0].password, 'original'); assert.equal(f.calls, 0);
+  f.beforeWrite = async () => {};
+  assert.equal((await f.call('retrySave', request)).ok, true);
+  await waitForHandoff(f);
+  assert.deepEqual(f.sent[0].slice(2, 4), ['edited', 'replacement']); assert.equal(f.sent[0][4].kind, 'change');
+});
 
 test('manual review is written once; a failed admission stays absent after worker restart', async t => {
   const f = await fixture(t);
@@ -69,8 +181,8 @@ test('failed confirmation stays in review across unlock; explicit retry sends on
   assert.equal((await f.call('getState')).saves[0].status, 'review');
   assert.equal(f.calls, 0);
   assert.equal((await f.call('retrySave', { saveId })).ok, true);
-  for (let i = 0; i < 50 && !f.stored().includes('submitted'); i++) await new Promise(resolve => setTimeout(resolve, 2));
-  assert.deepEqual(f.stored(), ['submitted']); assert.equal(f.calls, 1);
+  await waitForHandoff(f);
+  assert.equal(f.sent[0][3], 'fixture');
 });
 
 test('a concurrent admission cannot persist a rejected candidate', async t => {

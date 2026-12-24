@@ -60,15 +60,26 @@ body {
 }
 
 .retry-connection { margin-top: 8px; }
-#pending-saves { margin-top: 12px; border-top: 1px solid var(--line); }
-#pending-saves h2 { font-size: 12px; }
-#save-list { list-style: none; padding: 0; margin: 0; }
+#pending-saves, #manual-save { margin-top: 8px; border-top: 1px solid var(--line); }
+#pending-saves h2, #manual-save h2 { font-size: 12px; margin: 8px 0; }
+.save-list { list-style: none; padding: 0; margin: 0; }
 #save-list li { padding: 6px 0; border-top: 1px solid var(--line); }
-#save-list p { margin: 0 0 6px; overflow-wrap: anywhere; }
-#save-list button { width: auto; margin-right: 6px; }
-#save-list .save-account { display: block; font-weight: 650; }
-#save-list .save-account-label { display: block; margin-bottom: 4px; }
-#save-list input { width: 100%; min-width: 0; margin: 0 0 6px; padding: 6px 8px; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; font: inherit; }
+.save-list p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.save-list button { width: auto; }
+.save-list li > button { margin-right: 8px; min-height: 34px; }
+.save-list .save-account-label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 650; }
+.save-account, .save-password { display: block; margin-bottom: 10px; }
+.save-list input {
+  width: 100%; min-width: 0; min-height: 34px; padding: 6px 8px;
+  color: var(--fg); background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: 2px; font: inherit;
+}
+.save-list input[aria-invalid="true"] { border-color: var(--danger); }
+.save-password-row { display: flex; gap: 8px; }
+.save-password-row input { font-family: var(--mono); }
+.save-password-row input::placeholder { font: 12px var(--font); color: var(--muted); }
+.save-password-row button { flex: none; min-width: 58px; font-size: 12px; }
+#save-prompt-settings { margin-top: 6px; }
 
 header {
   min-height: 44px;
@@ -165,7 +176,7 @@ main {
 }
 
 /* All notices share typography and spacing; only failures change color. */
-.status-message, .subnote:not(:empty), .scope-note:not(:empty), #save-list .notice, #save-recovery-error {
+.status-message, .subnote:not(:empty), .scope-note:not(:empty), .save-list .notice:not(.site), #save-recovery-error {
   display: block;
   margin: 0;
   padding: 8px 0;
@@ -174,7 +185,7 @@ main {
   overflow-wrap: anywhere;
 }
 .status-message:empty, .subnote:empty, .scope-note:empty { display: none; }
-.status-message.failed, .subnote.failed, #save-list .notice.failed, #save-recovery-error { color: var(--danger); }
+.status-message.failed, .subnote.failed, .save-list .notice.failed, #save-recovery-error { color: var(--danger); }
 .pin-row { display: flex; align-items: stretch; gap: 8px; margin-bottom: 4px; }
 .pin-row #verify { flex: 0 0 96px; width: 96px; min-height: 36px; padding: 0 6px; }
 

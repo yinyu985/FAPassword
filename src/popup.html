@@ -41,11 +41,25 @@
         <button id="refill" class="link" hidden></button>
       </section>
       <p id="status-message" class="status-message" role="status" aria-live="polite" aria-atomic="true" data-i18n="connecting"></p>
-      <button id="save-page-password" class="action-button" aria-describedby="save-page-message" data-i18n="savePagePassword">Save password from this page</button>
+      <button id="save-page-password" class="action-button" aria-describedby="save-page-message" data-i18n="savePagePassword">Save password</button>
       <p id="save-page-message" class="status-message" role="status" aria-atomic="true"></p>
+      <section id="manual-save" hidden>
+        <h2 data-i18n="savePagePassword">Save password</h2>
+        <ul id="manual-editor" class="save-list"></ul>
+        <button id="save-prompt-settings" class="link" data-i18n="savePromptSettings" hidden>Set up save prompts for future sign-ins</button>
+      </section>
+      <template id="password-editor">
+        <div class="save-password">
+          <label class="save-account-label"></label>
+          <div class="save-password-row">
+            <input type="password" autocomplete="off" spellcheck="false" autocapitalize="none" />
+            <button type="button"></button>
+          </div>
+        </div>
+      </template>
       <section id="pending-saves" hidden>
         <h2 data-i18n="pendingSaves">Password save requests</h2>
-        <ul id="save-list" aria-live="polite"></ul>
+        <ul id="save-list" class="save-list" aria-live="polite"></ul>
       </section>
     </main>
 
