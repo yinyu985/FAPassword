@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Use Apple Passwords in Chromium browsers on macOS. FAPassword is an open-source extension for filling and saving logins.">
+<title>FAPassword — Use Apple Passwords in your browser</title>
+<link rel="alternate" hreflang="zh-CN" href="../">
+<link rel="alternate" hreflang="en" href="./">
+<link rel="icon" href="../assets/icon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="shell mast"><a class="brand" href="../"><img src="../assets/icon.png" alt="" width="34" height="34"> FAPassword</a><nav aria-label="Site navigation"><a href="#features">Features</a><a href="#install">Install</a><a class="lang" href="../" hreflang="zh-CN" lang="zh-CN" onclick="try{localStorage.setItem('fapassword-lang','zh')}catch(e){}">简体中文</a><a href="https://github.com/yinyu985/FAPassword">GitHub ↗</a></nav></header>
+<main>
+  <section class="shell hero">
+    <div class="intro">
+      <p class="label"><span class="status"></span> macOS / CHROMIUM EXTENSION</p>
+      <h1>Use Apple Passwords.<br>Keep your browser.</h1>
+      <p class="lead">Fill logins already saved in iCloud Keychain in Chrome, Edge, Brave, or Helium. You can also save new passwords after signing in, without maintaining a second vault.</p>
+      <a class="button" href="#install">See how to install <span aria-hidden="true">↓</span></a>
+      <p class="label platform">macOS 14+ <span>·</span> Open source <span>·</span> Manual install</p>
+    </div>
+    <figure class="product">
+      <div class="plate"><img src="../assets/popup-en.png" width="700" height="1014" alt="FAPassword popup: sample accounts for the current site and the save password editor, with options to edit an account, fill, or replace a password." fetchpriority="high"></div>
+      <figcaption><span>Extension screenshot</span><span>Toolbar popup · Save password</span></figcaption>
+    </figure>
+  </section>
+  <section class="shell notes" id="features" aria-labelledby="daily">
+    <h2 id="daily">From picking an account<br>to saving after sign-in.</h2>
+    <dl>
+      <div><dt>Pick an account in the login field or toolbar</dt><dd>The extension lists saved logins for the current site. It skips recognized one-time-code fields.</dd></div>
+      <div><dt>Save a password after signing in</dt><dd>Even if the form is already gone, click Save password in the toolbar. The site is filled in for you; edit any account or password details that were captured, enter the rest, and confirm the save on your Mac.</dd></div>
+      <div><dt>Generate strong passwords on sign-up or password change</dt><dd>Get a suggestion in a new-password field and fill its confirmation at the same time. The toolbar generator supports 8–64 characters and optional special characters without changing the current password.</dd></div>
+      <div><dt>Paste the six-digit code all at once</dt><dd>Spaces, line breaks, and full-width digits are handled automatically. You usually need to verify only once per browser session; you’ll need to verify again after quitting or disconnecting.</dd></div>
+      <div><dt>Still authorized by macOS</dt><dd>macOS may still ask for Touch ID or your login password when reading a password. Session keys stay in memory and are never written to disk.</dd></div>
+    </dl>
+  </section>
+  <section class="shell install" id="install">
+    <div><p class="label">GET STARTED</p><h2>Install from GitHub</h2><p>It isn’t in the Chrome Web Store. Clone the repository, enable Developer mode at <code>chrome://extensions</code>, click Load unpacked, and choose the repository root containing <code>manifest.json</code>. Enable iCloud Passwords and disable Apple’s official iCloud Passwords extension first. To update, run <code>git pull</code> and reload the extension. See the full <a href="https://github.com/yinyu985/FAPassword/blob/main/README.en.md#install">installation instructions</a>.</p></div>
+    <a class="button" href="https://github.com/yinyu985/FAPassword">View the GitHub repository <span aria-hidden="true">↗</span></a>
+  </section>
+</main>
+<footer class="shell foot"><span>FAPassword · Not affiliated with Apple</span><a href="https://github.com/yinyu985/FAPassword/issues">Report an issue ↗</a></footer>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-MKQKL3JED0"></script>
+<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-MKQKL3JED0');</script>
+</body>
+</html>

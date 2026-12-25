@@ -5,11 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="在 macOS 的 Chromium 浏览器中使用 Apple 密码。FAPassword 是一个开源的登录填充与保存扩展。">
 <title>FAPassword — 在浏览器里用 Apple 密码</title>
+<link rel="alternate" hreflang="zh-CN" href="./">
+<link rel="alternate" hreflang="en" href="en/">
 <link rel="icon" href="assets/icon.png">
+<script>
+(()=>{try{const s=localStorage.getItem('fapassword-lang');if(s==='en'||(!s&&!navigator.language.toLowerCase().startsWith('zh'))){location.replace('en/'+location.search+location.hash)}}catch(e){}})();
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="shell mast"><a class="brand" href="./"><img src="assets/icon.png" alt="" width="34" height="34"> FAPassword</a><nav aria-label="页面导航"><a href="#features">功能特色</a><a href="#install">安装</a><a href="https://github.com/yinyu985/FAPassword">GitHub ↗</a></nav></header>
+<header class="shell mast"><a class="brand" href="./"><img src="assets/icon.png" alt="" width="34" height="34"> FAPassword</a><nav aria-label="页面导航"><a href="#features">功能特色</a><a href="#install">安装</a><a class="lang" href="en/" hreflang="en" lang="en" onclick="try{localStorage.setItem('fapassword-lang','en')}catch(e){}">English</a><a href="https://github.com/yinyu985/FAPassword">GitHub ↗</a></nav></header>
 <main>
   <section class="shell hero">
     <div class="intro">
@@ -20,7 +25,7 @@
       <p class="label platform">macOS 14+ <span>·</span> 开源 <span>·</span> 手动安装</p>
     </div>
     <figure class="product">
-      <div class="plate"><img src="assets/popup.jpeg" width="700" height="1014" alt="FAPassword 扩展实拍：工具栏弹窗显示当前站点的账号列表和保存密码编辑器，可修改账号、填入或替换密码。" fetchpriority="high"></div>
+      <div class="plate"><img src="assets/popup.png" width="700" height="1014" alt="FAPassword 扩展实拍：工具栏弹窗显示当前站点的账号列表和保存密码编辑器，可修改账号、填入或替换密码。" fetchpriority="high"></div>
       <figcaption><span>扩展实拍</span><span>工具栏弹窗 · 保存密码</span></figcaption>
     </figure>
   </section>
@@ -35,8 +40,8 @@
     </dl>
   </section>
   <section class="shell install" id="install">
-    <div><p class="label">GET STARTED</p><h2>从 GitHub 下载安装</h2><p>它不在 Chrome Web Store。下载 Releases 里的 ZIP 并解压（或克隆仓库），在 <code>chrome://extensions</code> 开启开发者模式后，点击「加载已解压的扩展程序」，选择包含 <code>manifest.json</code> 的文件夹。需要启用 iCloud 密码，并先关闭 Apple 官方 iCloud Passwords 扩展。具体步骤见 <a href="https://github.com/yinyu985/FAPassword#install">安装说明</a>。</p></div>
-    <a class="button" href="https://github.com/yinyu985/FAPassword/releases/latest">下载最新发布包 <span aria-hidden="true">↗</span></a>
+    <div><p class="label">GET STARTED</p><h2>从 GitHub 克隆安装</h2><p>它不在 Chrome Web Store。克隆仓库后，在 <code>chrome://extensions</code> 开启开发者模式，点击「加载已解压的扩展程序」，选择包含 <code>manifest.json</code> 的仓库根目录。需要启用 iCloud 密码，并先关闭 Apple 官方 iCloud Passwords 扩展。以后更新只需 <code>git pull</code>，再到扩展页面重新加载。具体步骤见 <a href="https://github.com/yinyu985/FAPassword#install">安装说明</a>。</p></div>
+    <a class="button" href="https://github.com/yinyu985/FAPassword">查看 GitHub 仓库 <span aria-hidden="true">↗</span></a>
   </section>
 </main>
 <footer class="shell foot"><span>FAPassword · 与 Apple 无关联</span><a href="https://github.com/yinyu985/FAPassword/issues">反馈问题 ↗</a></footer>

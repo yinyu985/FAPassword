@@ -1,6 +1,6 @@
 # iCloud Passwords in Chromium: what gets in the way?
 
-[English README](README.md) · [简体中文 README](README.zh-CN.md)
+[English README](README.en.md) · [简体中文 README](README.md)
 
 Sometimes the save prompt [never shows up][tidbits]. Sometimes it [shows up after every sign-in][repeat-save]. Either way, the user should be able to decide when to save.
 
