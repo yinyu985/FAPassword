@@ -14,14 +14,10 @@
   <a href="README.md">简体中文</a> / <a href="README.en.md">English</a>
 </p>
 
-<table align="center">
-  <tr>
-    <td><a href="docs/images/inline-login.png"><img src="docs/images/inline-login.png" width="300" alt="网页登录框下方列出两个示例账号，已选中第一个"></a></td>
-    <td><a href="site/assets/popup.png"><img src="site/assets/popup.png" width="300" alt="工具栏弹窗显示当前网站的账号列表和保存密码选项"></a></td>
-  </tr>
-</table>
-
-<p align="center"><em>在登录框里直接选账号，也可以从工具栏填充或保存密码。图中均为示例账号。</em></p>
+<p align="center">
+  <a href="docs/images/inline-login.webp"><img src="docs/images/inline-login.webp" width="46%" alt="点击邮箱框，选择第二个示例账号，自动填入邮箱和密码"></a>&nbsp;&nbsp;&nbsp;&nbsp;<a href="site/assets/popup.png"><img src="site/assets/popup.png" width="46%" alt="从工具栏选择账号或保存密码"></a><br>
+  <em>左图：选账号，自动填入邮箱和密码。右图：从工具栏填充或保存密码。图中均为示例账号。</em>
+</p>
 
 <a id="features"></a>
 

@@ -14,14 +14,10 @@
   <a href="README.md">简体中文</a> / <a href="README.en.md">English</a>
 </p>
 
-<table align="center">
-  <tr>
-    <td><a href="docs/images/inline-login-en.png"><img src="docs/images/inline-login-en.png" width="300" alt="Two sample accounts below the email field, with the first selected"></a></td>
-    <td><a href="docs/images/popup-en.png"><img src="docs/images/popup-en.png" width="300" alt="Toolbar popup showing accounts for the current site and options for saving a password"></a></td>
-  </tr>
-</table>
-
-<p align="center"><em>Pick an account in the login field, or fill and save passwords from the toolbar. Sample accounts.</em></p>
+<p align="center">
+  <a href="docs/images/inline-login-en.webp"><img src="docs/images/inline-login-en.webp" width="46%" alt="Click the email field and choose the second sample account to fill in both fields"></a>&nbsp;&nbsp;&nbsp;&nbsp;<a href="docs/images/popup-en.png"><img src="docs/images/popup-en.png" width="46%" alt="Choose an account or save a password from the toolbar"></a><br>
+  <em>Left: Choose an account to fill in your email and password. Right: Fill or save passwords from the toolbar. Sample accounts shown.</em>
+</p>
 
 <a id="features"></a>
 
